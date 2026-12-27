@@ -1,0 +1,13 @@
+# Codex settings for this repo. Codex reads them only after you trust the project.
+# Other coding agents ignore this file. The rules for all of them are in AGENTS.md.
+
+sandbox_mode = "workspace-write"
+approval_policy = "on-request"
+approvals_reviewer = "user"
+
+[sandbox_workspace_write]
+network_access = false
+
+# Keep variables with KEY, SECRET or TOKEN in the name out of the commands Codex runs.
+[shell_environment_policy]
+ignore_default_excludes = false
