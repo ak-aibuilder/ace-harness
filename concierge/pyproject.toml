@@ -1,0 +1,20 @@
+[project]
+name = "concierge"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "ace-platform",
+    "a2a-sdk[fastapi]==1.4.1",
+    "fastapi==0.169.1",
+    "langgraph==1.3.6",
+]
+
+[tool.uv.sources]
+ace-platform = { workspace = true }
+
+[build-system]
+requires = ["uv_build==0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
