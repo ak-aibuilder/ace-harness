@@ -41,6 +41,8 @@ docker compose up                              # postgres and litellm
 
 Agent repos with a uv lockfile can call the shared workflow from a job. Include Ruff, mypy, pytest and coverage in the caller's dev dependency group. Set `coverage-source` to the caller's comma-separated package names or source directories.
 
+Set `include_namespace_packages = true` under `[tool.coverage.report]` in the caller's `pyproject.toml` so the gate counts untested Python files in directories without `__init__.py`.
+
 ```yaml
 jobs:
   ci:
