@@ -3,8 +3,12 @@ services:
     image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
     environment:
       POSTGRES_DB: ace
-      POSTGRES_HOST_AUTH_METHOD: trust
-    network_mode: none
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres", "-d", "ace", "-h", "127.0.0.1"]
       interval: 3s
@@ -16,13 +20,16 @@ services:
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     volumes:
       - ./litellm/config.yaml:/app/config.yaml:ro
-    # Keyless local smoke test only. No network interfaces except loopback.
-    network_mode: none
+    ports:
+      - "127.0.0.1:${LITELLM_PORT:-4000}:4000"
     environment:
-      LITELLM_DANGEROUSLY_PERMIT_WEAK_OR_UNSET_MASTER_KEY: "true"
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY in .env}
       LITELLM_LOCAL_MODEL_COST_MAP: "true"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=3)"]
       interval: 5s
       timeout: 5s
       retries: 24
+
+volumes:
+  postgres_data:
