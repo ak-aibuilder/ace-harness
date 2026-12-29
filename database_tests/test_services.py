@@ -249,15 +249,83 @@ def test_future_access(future: dict[str, str], role: str) -> None:
                         conn.execute(query)
 
 
+@pytest.mark.parametrize("sizes", [[], ["S"], ["S", "M"]])
+def test_stock_upgrade(migrated: dict[str, str], sizes: list[str]) -> None:
+    # Rebuild the pre-upgrade schema inside a transaction that always rolls back.
+    with (
+        db.connect("postgres", migrated) as conn,
+        conn.transaction(force_rollback=True),
+    ):
+        conn.execute("ALTER SCHEMA sim RENAME TO saved_sim")
+        conn.execute("CREATE SCHEMA sim")
+        conn.execute(sql.SQL(Path("migrations/005_sim.sql").read_text()))
+        conn.execute(
+            "DELETE FROM public.schema_migrations WHERE name = '006_stock_by_size.sql'"
+        )
+        for size in sizes:
+            conn.execute(
+                "INSERT INTO sim.sizes (asin, size, generator_version, seed) "
+                "VALUES ('old', %s, 'v1', 7)",
+                (size,),
+            )
+        conn.execute(
+            "INSERT INTO sim.stock (asin, quantity, generator_version, seed) "
+            "VALUES ('old', 4, 'v1', 7)"
+        )
+        if len(sizes) == 1:
+            db.apply_sql(conn, Path("migrations"))
+            assert conn.execute(
+                "SELECT size, quantity, generator_version, seed FROM sim.stock"
+            ).fetchone() == ("S", 4, "v1", 7)
+        else:
+            with pytest.raises(psycopg.errors.RaiseException, match="exactly one"):
+                db.apply_sql(conn, Path("migrations"))
+            assert conn.execute("SELECT quantity FROM sim.stock").fetchone() == (4,)
+
+
+def test_stock_by_size(migrated: dict[str, str]) -> None:
+    with db.connect("sim", migrated) as conn:
+        conn.execute("""
+            INSERT INTO sim.sizes (asin, size, generator_version, seed)
+            VALUES ('shirt', 'S', 'v1', 1), ('shirt', 'M', 'v1', 2),
+                   ('other-shirt', 'L', 'v1', 3)
+        """)
+        insert = """
+            INSERT INTO sim.stock (asin, size, quantity, generator_version, seed)
+            VALUES ('shirt', %s, %s, 'v1', %s)
+        """
+        conn.execute(insert, ("S", 0, 1))
+        conn.execute(insert, ("M", 5, 2))
+        assert conn.execute(
+            "SELECT size, quantity FROM sim.stock WHERE asin = 'shirt' ORDER BY size"
+        ).fetchall() == [("M", 5), ("S", 0)]
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            conn.execute(insert, ("M", 9, 2))
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            conn.execute(insert, ("L", 1, 3))
+        with pytest.raises(psycopg.errors.NotNullViolation):
+            conn.execute(insert, (None, 1, 4))
+        with pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute("UPDATE sim.stock SET quantity = -1 WHERE asin = 'shirt'")
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            conn.execute("DELETE FROM sim.sizes WHERE asin = 'shirt' AND size = 'S'")
+
+
 def test_synthetic(migrated: dict[str, str]) -> None:
 
     with db.connect("sim", migrated) as conn:
         conn.execute(
-            "INSERT INTO sim.stock(asin,quantity,generator_version,seed) VALUES ('sample',0,'v1',0)"
+            "INSERT INTO sim.sizes (asin,size,generator_version,seed) "
+            "VALUES ('sample','one size','v1',0), ('other','one size','v1',0)"
+        )
+        conn.execute(
+            "INSERT INTO sim.stock(asin,size,quantity,generator_version,seed) "
+            "VALUES ('sample','one size',0,'v1',0)"
         )
         with pytest.raises(psycopg.errors.CheckViolation):
             conn.execute(
-                "INSERT INTO sim.stock(asin,quantity,generator_version,seed,synthetic) VALUES ('other',1,'v1',0,false)"
+                "INSERT INTO sim.stock(asin,size,quantity,generator_version,seed,synthetic) "
+                "VALUES ('other','one size',1,'v1',0,false)"
             )
     for role in ("catalog", "cart", "harness", "enrichment", "audit", "memory"):
         with db.connect(role, migrated) as conn:
@@ -271,7 +339,7 @@ def test_synthetic(migrated: dict[str, str]) -> None:
                         )
             else:
                 assert conn.execute(
-                    "SELECT quantity, synthetic FROM sim.stock"
+                    "SELECT quantity, synthetic FROM sim.stock WHERE asin = 'sample' AND size = 'one size'"
                 ).fetchone() == (0, True)
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 conn.execute("DELETE FROM sim.stock")

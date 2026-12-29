@@ -38,7 +38,9 @@ Only 3.2% of eligible products in a random sample have a size field, so sizes ar
 
 Synthetic values live in the `sim` schema with `synthetic: true`, a generator version and a seed. They never overwrite a source field, enrichment can't read them, and the readiness score can't count them.
 
-Stock is seeded per variant (`seed = hash(asin)`), so runs are repeatable. About 10% of variants are out of stock. An `inventory_events` fixture triggers mid-session stockouts for flow 3.
+The product ASIN comes from `parent_asin`. A stock variant is the pair `(asin, size)`. Record each offered size in `sim.sizes` before inserting stock. The pair is the primary key of `sim.stock` and a foreign key to `sim.sizes`. For example, the same shirt can have zero units in S and five in M. A one-size product has a single offered size.
+
+Derive the stock seed from a stable hash of both the ASIN and size so each variant gets a repeatable draw. About 10% of variants are out of stock. An `inventory_events` fixture triggers mid-session stockouts for flow 3.
 
 ## Readiness report (`docs/dataset-readiness.md`)
 
