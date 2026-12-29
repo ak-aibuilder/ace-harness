@@ -34,8 +34,47 @@ uv run --locked coverage report --show-missing --precision=10 --fail-under=80
 uv run pytest tests/contract
 uv run deepeval test run tests/evals --subset fast
 uv run python benchmark/run.py --set small     # full set only before a release
-docker compose up                              # postgres and litellm
+docker compose up -d --wait                    # configure .env first
+uv run --locked python -m ace_platform.db       # migrate and set role passwords
 ```
+
+## Local Postgres and LiteLLM
+
+From the repo root, copy `.env.example` to `.env` if you have no local file.
+Set a distinct random value for each password. Run `openssl rand -hex 32`
+once per value. Prefix another fresh value with `sk-` for `LITELLM_MASTER_KEY`.
+Keep secrets out of version control. Set `POSTGRES_PORT` and `LITELLM_PORT`
+to change the host ports from 5432 and 4000. Both bind to 127.0.0.1.
+
+Run the last two commands above. Postgres initializes a new project volume
+called `postgres_data`. The old anonymous volume stays separate. Record its
+ID before switching if you need its contents. Do not prune unused volumes.
+Changing `POSTGRES_PASSWORD` in the file alone cannot rotate an initialized
+database's administrator password. Update it in Postgres as well.
+
+Use the postgres login only for migrations. Add numbered SQL files in
+`migrations/` and run the migration command again. It applies pending SQL
+in one transaction, runs LangGraph's versioned setup separately, then sets
+runtime passwords from the environment. Run it again after rotating these
+values. Default privileges apply to future tables and sequences created by
+the migration login. Keep DDL under that login.
+
+Give each process only the credentials it needs. Use `ace_platform.db.connect`
+with the schema name and its matching password variable, such as
+`CART_PASSWORD` for `cart`. The catalog, cart and harness roles can also
+read simulated data. Run enrichment and audit jobs with the separate
+`enrichment` and `audit` logins. They can read products and facets and
+write their respective result tables. Only Concierge gets `MEMORY_PASSWORD`
+for `ace_platform.db.memory_store`. Pass a separate namespace per user.
+
+## Database checks
+
+Run `uv run --locked python -m pytest -q database_tests` with Docker Compose
+available. The suite uses a unique project, temporary credentials and
+Docker-assigned loopback ports. It removes its own containers and volumes
+on exit. The Database checks job runs this suite on pull requests and main.
+Python checks collects only `tests/`, including the database-free migration
+tests, and keeps the same coverage gate.
 
 ## Shared CI
 
