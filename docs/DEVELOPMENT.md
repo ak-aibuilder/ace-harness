@@ -19,7 +19,7 @@ migrations/          SQL migrations, per schema
 scripts/             curate_dataset.py, make_sizes.py, seed_db.py, triage_failures.py
 ui/                  Next.js harness UI, with the limits page
 tests/               unit/, contract/, adversarial/, router/
-.github/workflows/   ci.yml, main.yml, promote.yml (reusable)
+.github/workflows/   ci.yml and main.yml (reusable)
 docs/                PRD, specs, ADRs and results
 ```
 
@@ -27,14 +27,29 @@ docs/                PRD, specs, ADRs and results
 
 ```bash
 uv sync
-uv run ruff check . && uv run mypy ace_platform concierge
-uv run pytest -q
+uv run --locked ruff check .
+uv run --locked mypy .
+uv run --locked coverage run --source=ace_platform,concierge -m pytest -q
+uv run --locked coverage report --show-missing --precision=10 --fail-under=80
 uv run pytest tests/contract
 uv run deepeval test run tests/evals --subset fast
 uv run python benchmark/run.py --set small     # full set only before a release
 docker compose up                              # postgres and litellm
 ```
 
+## Shared CI
+
+Agent repos with a uv lockfile can call the shared workflow from a job. Include Ruff, mypy, pytest and coverage in the caller's dev dependency group. Set `coverage-source` to the caller's comma-separated package names or source directories.
+
+```yaml
+jobs:
+  ci:
+    uses: ak-aibuilder/ace-harness/.github/workflows/ci.yml@main
+    with:
+      coverage-source: example_agent
+```
+
+On pushes to the agent repo's main branch, call `main.yml` with the same input to run the shared checks.
 
 ## Tickets, branches and commits
 

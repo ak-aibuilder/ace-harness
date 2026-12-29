@@ -1,0 +1,21 @@
+name: Main
+
+on:
+  push:
+    branches:
+      - main
+  workflow_call:
+    inputs:
+      coverage-source:
+        description: Comma-separated Python packages or source directories to measure.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    with:
+      coverage-source: ${{ inputs.coverage-source || 'ace_platform,concierge' }}

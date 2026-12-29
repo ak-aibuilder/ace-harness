@@ -3,6 +3,7 @@ members = ["ace_platform", "concierge"]
 
 [dependency-groups]
 dev = [
+    "coverage==7.18.1",
     "httpx==0.29.0",
     "mypy==2.5.0",
     "pytest==9.2.0",

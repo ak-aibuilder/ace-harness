@@ -19,6 +19,12 @@ Pass lines reset from a baseline show the first measured value once it exists.
 
 Newest first. Keep every run, failed ones included. A new test set or pass line starts a new version, and results from different versions aren't compared.
 
+### Shared Python checks
+
+Strict mypy initially reported two errors in the A2A probe. After the probe used typed graph state, Ruff and mypy passed, and pytest reported 3 passed with one A2A tracing deprecation warning. Both workspace packages imported successfully. Coverage reported 100% across 0 executable package statements.
+
+On a separate package fixture, the coverage gate passed at 100% and exactly 80%, and failed at 60%. The report originally rounded 159 of 200 covered statements up to 80%. With explicit precision the same run failed at 79.5%. A failing assertion and a type error in a test each failed the corresponding check.
+
 ```
 ### HAR-0: what changed
 Date and commit:

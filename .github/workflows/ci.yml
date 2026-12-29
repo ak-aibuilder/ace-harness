@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+    inputs:
+      coverage-source:
+        description: Comma-separated Python packages or source directories to measure.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Python checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+      - name: Install locked dependencies
+        run: uv sync --locked --all-packages
+      - name: Lint
+        run: uv run --locked --no-sync ruff check .
+      - name: Type-check
+        run: uv run --locked --no-sync mypy .
+      - name: Test with coverage
+        env:
+          COVERAGE_SOURCE: ${{ inputs.coverage-source || 'ace_platform,concierge' }}
+        run: |
+          uv run --locked --no-sync coverage run --source="$COVERAGE_SOURCE" -m pytest -q
+          uv run --locked --no-sync coverage report --show-missing --precision=10 --fail-under=80
