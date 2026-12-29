@@ -411,3 +411,110 @@ def test_rotate_password(migrated: dict[str, str]) -> None:
             conn.execute("SELECT * FROM cart.carts")
     finally:
         db.migrate(migrated)
+
+
+def test_cart_item_sizes(migrated: dict[str, str]) -> None:
+    # Deliberately use products with no simulation rows.
+    with db.connect("cart", migrated) as conn:
+        carts = conn.execute(
+            "INSERT INTO cart.carts(user_id) VALUES (gen_random_uuid()), (gen_random_uuid()) RETURNING id"
+        ).fetchall()
+        first, second = (row[0] for row in carts)
+        insert = "INSERT INTO cart.cart_items(cart_id, asin, size, quantity) VALUES (%s, %s, %s, %s)"
+        conn.execute(insert, (first, "tee", "S", 1))
+        conn.execute(insert, (first, "tee", "M", 2))
+        conn.execute(insert, (first, "coat", "S", 3))
+        conn.execute(insert, (second, "tee", "S", 4))
+        conn.execute(insert, (first, "scarf", "one size", 1))
+        assert conn.execute(
+            "SELECT asin, size, quantity FROM cart.cart_items WHERE cart_id = %s ORDER BY asin, size",
+            (first,),
+        ).fetchall() == [
+            ("coat", "S", 3),
+            ("scarf", "one size", 1),
+            ("tee", "M", 2),
+            ("tee", "S", 1),
+        ]
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            conn.execute(insert, (first, "tee", "S", 9))
+        with pytest.raises(psycopg.errors.NotNullViolation):
+            conn.execute(insert, (second, "coat", None, 1))
+
+
+@pytest.mark.parametrize(
+    "table, fields, values",
+    [
+        ("cart_items", "quantity", "1"),
+        ("decisions", "decision, trust_score", "'keep', 1"),
+    ],
+)
+def test_cart_requires_size(
+    migrated: dict[str, str], table: str, fields: str, values: str
+) -> None:
+    with db.connect("cart", migrated) as conn:
+        conn.execute("INSERT INTO cart.carts(user_id) VALUES (gen_random_uuid())")
+        with pytest.raises(psycopg.errors.NotNullViolation) as exc:
+            conn.execute(
+                sql.SQL(
+                    "INSERT INTO cart.{} (cart_id, asin, {}) SELECT id, 'unsized', {} FROM cart.carts LIMIT 1"
+                ).format(sql.Identifier(table), sql.SQL(fields), sql.SQL(values))
+            )
+        assert exc.value.diag.column_name == "size"
+
+
+def test_decision_and_event_sizes(migrated: dict[str, str]) -> None:
+    with db.connect("cart", migrated) as conn:
+        assert conn.execute("""
+            WITH new_cart AS (INSERT INTO cart.carts(user_id) VALUES (gen_random_uuid()) RETURNING id)
+            INSERT INTO cart.decisions(cart_id, asin, size, decision, trust_score)
+            SELECT id, 'hat', 'one size', 'keep', 1 FROM new_cart
+            RETURNING size
+        """).fetchone() == ("one size",)
+    with db.connect("sim", migrated) as conn:
+        for size in (None, "M"):
+            assert conn.execute(
+                "INSERT INTO sim.events(asin, size, event, generator_version, seed) "
+                "VALUES ('tee', %s, '{}', 'v1', 0) RETURNING size",
+                (size,),
+            ).fetchone() == (size,)
+
+
+@pytest.mark.parametrize("sizes", [[], ["one size"], ["S", "M"]])
+def test_cart_size_upgrade(migrated: dict[str, str], sizes: list[str]) -> None:
+    with (
+        db.connect("postgres", migrated) as conn,
+        conn.transaction(force_rollback=True),
+    ):
+        conn.execute("ALTER SCHEMA cart RENAME TO saved_cart")
+        conn.execute("CREATE SCHEMA cart")
+        conn.execute(sql.SQL(Path("migrations/003_cart.sql").read_text()))
+        conn.execute("ALTER TABLE sim.events DROP COLUMN IF EXISTS size")
+        conn.execute(
+            "DELETE FROM public.schema_migrations WHERE name = '007_cart_sizes.sql'"
+        )
+        for size in sizes:
+            conn.execute(
+                "INSERT INTO sim.sizes (asin, size, generator_version, seed) VALUES ('legacy', %s, 'v1', 0)",
+                (size,),
+            )
+        conn.execute("INSERT INTO cart.carts(user_id) VALUES (gen_random_uuid())")
+        conn.execute(
+            "INSERT INTO cart.cart_items SELECT id, 'legacy', 2 FROM cart.carts"
+        )
+        conn.execute(
+            "INSERT INTO cart.decisions(cart_id, asin, decision, trust_score) SELECT id, 'legacy', 'keep', 1 FROM cart.carts"
+        )
+        if len(sizes) == 1:
+            db.apply_sql(conn, Path("migrations"))
+            assert conn.execute(
+                "SELECT size, quantity FROM cart.cart_items"
+            ).fetchone() == ("one size", 2)
+            assert conn.execute(
+                "SELECT size, decision FROM cart.decisions"
+            ).fetchone() == ("one size", "keep")
+        else:
+            with pytest.raises(psycopg.errors.RaiseException, match="exactly one"):
+                db.apply_sql(conn, Path("migrations"))
+            assert conn.execute("SELECT quantity FROM cart.cart_items").fetchone() == (
+                2,
+            )
