@@ -137,6 +137,7 @@ Plus two standing suites: an adversarial suite (`threat-model.md`) and a router 
 ## 5. CI/CD
 
 Reusable workflows in `ace-harness/.github/workflows/`, called by each agent repo.
+The image build, deploy and promotion steps apply to a repo once it has a service to run.
 
 1. `ci.yml` on every PR: ruff, mypy, pytest with coverage, contract tests, DeepEval fast subset.
 2. `main.yml` on merge: full DeepEval, adversarial suite, build image. For a release: the full benchmark (harness only), deploy to staging, smoke test.

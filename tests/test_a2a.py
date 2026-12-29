@@ -1,5 +1,7 @@
 """Exercise the serving choice without a model or external service."""
 
+from typing import TypedDict
+
 from a2a.helpers import new_text_message
 from a2a.server.agent_execution import AgentExecutor, RequestContext
 from a2a.server.events import EventQueue
@@ -12,14 +14,22 @@ from fastapi.testclient import TestClient
 from langgraph.graph import StateGraph
 
 
+class ProbeState(TypedDict):
+    text: str
+
+
+def reply(state: ProbeState) -> ProbeState:
+    return {"text": f"received {state['text']}"}
+
+
 class Probe(AgentExecutor):
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
-        graph = StateGraph(str)
-        graph.add_node("reply", lambda text: f"received {text}")
+        graph = StateGraph(ProbeState)
+        graph.add_node("reply", reply)
         graph.set_entry_point("reply")
         graph.set_finish_point("reply")
-        reply = await graph.compile().ainvoke(context.get_user_input())
-        await event_queue.enqueue_event(new_text_message(reply))
+        result = await graph.compile().ainvoke({"text": context.get_user_input()})
+        await event_queue.enqueue_event(new_text_message(result["text"]))
 
     async def cancel(self, context: RequestContext, event_queue: EventQueue) -> None:
         raise NotImplementedError
